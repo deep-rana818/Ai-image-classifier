@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Machine Learning Picture Identification</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- TensorFlow.js Core -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
+    <!-- TensorFlow.js MobileNet Model -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@latest"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4f46e5', // Indigo 600
+                        secondary: '#1e293b', // Slate 800
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+        }
+        .progress-bar-fill {
+            transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        
+        #drop-zone.dragover {
+            border-color: #4f46e5;
+            background-color: #eef2ff;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-800 selection:bg-indigo-200">
+
+    <!-- Navbar -->
+    <nav class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-10">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-lg">
+                    <i class="fa-solid fa-brain text-xl"></i>
+                </div>
+                <h1 class="text-xl font-bold text-slate-800 tracking-tight">VisionAI <span class="text-indigo-600 font-medium text-sm ml-1">v1.0</span></h1>
+            </div>
+            <div class="text-sm text-slate-500 font-medium flex items-center space-x-2">
+                <span id="model-status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="model-status-text">Loading Model...</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+        
+        <div class="text-center mb-10">
+            <h2 class="text-3xl md:text-4xl font-extrabold text-slate-900 mb-4 tracking-tight">Picture Identification Model</h2>
+            <p class="text-lg text-slate-600 max-w-2xl mx-auto">Upload an image and our in-browser Machine Learning model (MobileNet) will analyze it to identify the main subjects.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+            
+            <!-- Left Column: Input & Preview -->
+            <div class="glass-panel rounded-2xl p-6 flex flex-col h-full">
+                <h3 class="text-lg font-bold text-slate-800 mb-4 border-b border-slate-100 pb-2"><i class="fa-solid fa-image text-indigo-500 mr-2"></i>Image Source</h3>
+                
+                <!-- Drag and Drop Zone -->
+                <div id="drop-zone" class="border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors duration-200 cursor-pointer flex flex-col items-center justify-center py-12 px-4 mb-4 relative overflow-hidden group">
+                    
+                    <input type="file" id="file-input" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                    
+                    <div id="upload-prompt" class="flex flex-col items-center pointer-events-none text-center">
+                        <i class="fa-solid fa-cloud-arrow-up text-4xl text-indigo-400 mb-3 group-hover:-translate-y-1 transition-transform duration-300"></i>
+                        <p class="font-semibold text-slate-700">Click to upload or drag and drop</p>
+                        <p class="text-sm text-slate-500 mt-1">PNG, JPG, JPEG up to 10MB</p>
+                    </div>
+
+                    <!-- Image Preview Container -->
+                    <div id="preview-container" class="hidden absolute inset-0 w-full h-full bg-slate-900 flex items-center justify-center p-2">
+                        <img id="image-preview" src="" alt="Preview" class="max-h-full max-w-full object-contain rounded-lg shadow-lg border border-slate-700" crossorigin="anonymous">
+                        <button id="clear-btn" class="absolute top-3 right-3 bg-red-500 hover:bg-red-600 text-white rounded-full w-8 h-8 flex items-center justify-center z-20 shadow-md transition-colors z-[20]">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Button -->
+                <div class="mt-auto pt-4">
+                    <button id="analyze-btn" disabled class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <span>Identify Image</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Column: Results -->
+            <div class="glass-panel rounded-2xl p-6 flex flex-col h-full min-h-[400px]">
+                <h3 class="text-lg font-bold text-slate-800 mb-4 border-b border-slate-100 pb-2"><i class="fa-solid fa-chart-bar text-indigo-500 mr-2"></i>Analysis Results</h3>
+                
+                <!-- Empty State -->
+                <div id="results-empty" class="flex flex-col items-center justify-center h-full text-center py-10">
+                    <div class="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-4">
+                        <i class="fa-solid fa-robot text-3xl text-slate-400"></i>
+                    </div>
+                    <h4 class="text-slate-600 font-medium">Waiting for image...</h4>
+                    <p class="text-sm text-slate-400 mt-1">Results will appear here after analysis.</p>
+                </div>
+
+                <!-- Loading State -->
+                <div id="results-loading" class="hidden flex-col items-center justify-center h-full text-center py-10">
+                    <div class="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                    <h4 class="text-indigo-600 font-semibold animate-pulse">Neural Network is thinking...</h4>
+                    <p class="text-sm text-slate-500 mt-2">Extracting features and classifying.</p>
+                </div>
+
+                <!-- Results List -->
+                <div id="results-list" class="hidden flex-col space-y-5 flex-1 overflow-y-auto pr-2">
+                    <!-- Predictions injected here -->
+                </div>
+
+            </div>
+        </div>
+        
+        <!-- Info Footer -->
+        <div class="mt-12 text-center text-sm text-slate-500 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+            <h4 class="font-bold text-slate-700 mb-2">How this works</h4>
+            <p>This application loads the <strong>TensorFlow.js</strong> library and a pre-trained <strong>MobileNet v2</strong> model directly into your browser. When you analyze an image, the prediction happens entirely on your device—no data is sent to an external server. This demonstrates edge-computing Machine Learning.</p>
+        </div>
+    </main>
+
+    <script>
+        // DOM Elements
+        const fileInput = document.getElementById('file-input');
+        const dropZone = document.getElementById('drop-zone');
+        const uploadPrompt = document.getElementById('upload-prompt');
+        const previewContainer = document.getElementById('preview-container');
+        const imagePreview = document.getElementById('image-preview');
+        const clearBtn = document.getElementById('clear-btn');
+        const analyzeBtn = document.getElementById('analyze-btn');
+        
+        const resultsEmpty = document.getElementById('results-empty');
+        const resultsLoading = document.getElementById('results-loading');
+        const resultsList = document.getElementById('results-list');
+        
+        const modelStatusIndicator = document.getElementById('model-status-indicator');
+        const modelStatusText = document.getElementById('model-status-text');
+
+        // State Variables
+        let model = null;
+        let imageReady = false;
+
+        // Initialize Machine Learning Model
+        async function loadModel() {
+            try {
+                // Ensure tf and mobilenet are available from CDN
+                if (typeof mobilenet === 'undefined') {
+                    throw new Error("MobileNet library not loaded. Check internet connection.");
+                }
+
+                modelStatusText.innerText = 'Downloading Model...';
+                
+                // Load the model
+                model = await mobilenet.load({ version: 2, alpha: 1.0 });
+                
+                // Update UI to show model is ready
+                modelStatusIndicator.classList.remove('bg-amber-400', 'animate-pulse');
+                modelStatusIndicator.classList.add('bg-green-500');
+                modelStatusText.innerText = 'Model Ready';
+                
+                // Enable analyze button if an image was uploaded while model was loading
+                updateAnalyzeButton();
+                
+            } catch (error) {
+                console.error('Error loading model:', error);
+                modelStatusIndicator.classList.remove('bg-amber-400', 'animate-pulse');
+                modelStatusIndicator.classList.add('bg-red-500');
+                modelStatusText.innerText = 'Error Loading Model';
+                alert('Failed to load the Machine Learning model. Please check your console or network connection.');
+            }
+        }
+
+        // Logic to enable/disable the analyze button
+        function updateAnalyzeButton() {
+            if (model && imageReady) {
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i><span>Identify Image</span>';
+            } else {
+                analyzeBtn.disabled = true;
+            }
+        }
+
+        // Handle Image Selection
+        function handleImageUpload(file) {
+            if (!file || !file.type.startsWith('image/')) {
+                alert('Please select a valid image file.');
+                return;
+            }
+
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                // Set image source
+                imagePreview.src = e.target.result;
+                
+                // Update UI visibility
+                uploadPrompt.classList.add('hidden');
+                previewContainer.classList.remove('hidden');
+                previewContainer.classList.add('flex');
+                
+                // Reset Results UI
+                resultsList.innerHTML = '';
+                resultsList.classList.add('hidden');
+                resultsLoading.classList.add('hidden');
+                resultsEmpty.classList.remove('hidden');
+                resultsEmpty.innerHTML = `
+                    <div class="w-20 h-20 bg-indigo-50 rounded-full flex items-center justify-center mb-4 shadow-inner">
+                        <i class="fa-solid fa-check text-3xl text-indigo-500"></i>
+                    </div>
+                    <h4 class="text-slate-800 font-bold">Image Loaded</h4>
+                    <p class="text-sm text-slate-500 mt-1">Click the 'Identify Image' button to begin.</p>
+                `;
+
+                // Flag image as ready once it successfully loads in the DOM
+                imagePreview.onload = () => {
+                    imageReady = true;
+                    updateAnalyzeButton();
+                }
+            };
+            
+            reader.readAsDataURL(file);
+        }
+
+        // Drag and Drop Events
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => {
+                if(!imageReady) dropZone.classList.add('dragover');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => {
+                dropZone.classList.remove('dragover');
+            }, false);
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            if(imageReady) return; // Prevent drop if image already loaded
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if(files.length) handleImageUpload(files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if(e.target.files.length) handleImageUpload(e.target.files[0]);
+        });
+
+        // Clear Image
+        clearBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation(); // prevent triggering file dialog
+            
+            imagePreview.src = '';
+            imageReady = false;
+            fileInput.value = ''; // reset file input
+            
+            uploadPrompt.classList.remove('hidden');
+            previewContainer.classList.remove('flex');
+            previewContainer.classList.add('hidden');
+            
+            resultsList.innerHTML = '';
+            resultsList.classList.add('hidden');
+            resultsLoading.classList.add('hidden');
+            resultsEmpty.classList.remove('hidden');
+            
+            resultsEmpty.innerHTML = `
+                <div class="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-4">
+                    <i class="fa-solid fa-robot text-3xl text-slate-400"></i>
+                </div>
+                <h4 class="text-slate-600 font-medium">Waiting for image...</h4>
+                <p class="text-sm text-slate-400 mt-1">Results will appear here after analysis.</p>
+            `;
+
+            updateAnalyzeButton();
+        });
+
+        // Run the Prediction
+        analyzeBtn.addEventListener('click', async () => {
+            if (!model || !imageReady) return;
+
+            // Update UI to Loading state
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Analyzing...</span>';
+            
+            resultsEmpty.classList.add('hidden');
+            resultsList.classList.add('hidden');
+            resultsLoading.classList.remove('hidden');
+            resultsLoading.classList.add('flex');
+
+            try {
+                // IMPORTANT: We use a slight timeout to allow the browser to render the loading UI
+                // because ML prediction is a heavy synchronous task that blocks the main thread
+                setTimeout(async () => {
+                    // 1. Run inference using MobileNet
+                    // classify() returns an array of {className: string, probability: number}
+                    const predictions = await model.classify(imagePreview);
+                    
+                    // 2. Render Results
+                    renderPredictions(predictions);
+                    
+                    // 3. Reset Button
+                    updateAnalyzeButton();
+                }, 100);
+
+            } catch (error) {
+                console.error("Prediction Error:", error);
+                alert("An error occurred during image analysis.");
+                updateAnalyzeButton();
+                resultsLoading.classList.add('hidden');
+                resultsEmpty.classList.remove('hidden');
+            }
+        });
+
+        function renderPredictions(predictions) {
+            resultsLoading.classList.remove('flex');
+            resultsLoading.classList.add('hidden');
+            resultsList.innerHTML = '';
+            
+            if (!predictions || predictions.length === 0) {
+                resultsList.innerHTML = `<p class="text-slate-500 italic">No clear objects identified.</p>`;
+            } else {
+                predictions.forEach((prediction, index) => {
+                    // Format probability as percentage
+                    const confidenceScore = Math.round(prediction.probability * 100);
+                    
+                    // Assign colors based on rank
+                    let barColor = 'bg-slate-500';
+                    let iconColor = 'text-slate-400';
+                    let rankIcon = 'fa-check';
+                    
+                    if (index === 0) {
+                        barColor = 'bg-green-500';
+                        iconColor = 'text-green-500';
+                        rankIcon = 'fa-trophy';
+                    } else if (index === 1) {
+                        barColor = 'bg-indigo-400';
+                        iconColor = 'text-indigo-400';
+                        rankIcon = 'fa-medal';
+                    }
+
+                    // Format class name (capitalize and split commas)
+                    const labelNames = prediction.className.split(',').map(name => name.trim());
+                    const primaryLabel = labelNames[0].charAt(0).toUpperCase() + labelNames[0].slice(1);
+                    const secondaryLabels = labelNames.slice(1).join(', ');
+
+                    const html = `
+                        <div class="bg-white border border-slate-100 p-4 rounded-xl shadow-sm hover:shadow-md transition-shadow relative overflow-hidden group">
+                            <!-- Background slight tint -->
+                            <div class="absolute top-0 left-0 w-1 h-full ${barColor}"></div>
+                            
+                            <div class="flex justify-between items-start mb-2 pl-2">
+                                <div>
+                                    <h5 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+                                        ${primaryLabel}
+                                        ${index === 0 ? `<i class="fa-solid fa-circle-check text-sm text-green-500" title="Top Prediction"></i>` : ''}
+                                    </h5>
+                                    ${secondaryLabels ? `<p class="text-xs text-slate-500 capitalize">Also known as: ${secondaryLabels}</p>` : ''}
+                                </div>
+                                <div class="flex flex-col items-end">
+                                    <span class="text-2xl font-black ${iconColor}">${confidenceScore}%</span>
+                                    <span class="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Confidence</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Progress Bar -->
+                            <div class="w-full bg-slate-100 rounded-full h-2.5 mt-3 overflow-hidden pl-2">
+                                <div class="${barColor} h-2.5 rounded-full progress-bar-fill" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    `;
+                    resultsList.insertAdjacentHTML('beforeend', html);
+                });
+
+                // Animate progress bars after they are added to DOM
+                setTimeout(() => {
+                    const bars = resultsList.querySelectorAll('.progress-bar-fill');
+                    predictions.forEach((pred, idx) => {
+                        if(bars[idx]) {
+                            bars[idx].style.width = `${Math.round(pred.probability * 100)}%`;
+                        }
+                    });
+                }, 50);
+            }
+
+            resultsList.classList.remove('hidden');
+            resultsList.classList.add('flex');
+        }
+
+        // Start the application by loading the model
+        window.addEventListener('DOMContentLoaded', loadModel);
+
+    </script>
+</body>
+</html>
